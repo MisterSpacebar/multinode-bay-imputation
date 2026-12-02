@@ -7,6 +7,12 @@ on:
       - "fcm_v2/**"
       - "preprocess.py"
       - "train.py"
+      - "scripts/**"
+      - "datasets/**"
+      - "tests/**"
+      - "scripts/**"
+      - "datasets/**"
+      - "tests/**"
       - ".github/workflows/trustworthy-tests.yml"
   push:
     branches: [main]
@@ -31,5 +37,10 @@ jobs:
         run: |
           python -m unittest discover -s trustworthy/tests -v
           python -m unittest discover -s fcm_v2/tests -v
+      - name: Test dataset registry and synthetic snapshot
+        run: |
+          python -m unittest discover -s tests -p "test_dataset_registry.py" -v
+          python -m scripts.datasets inventory --profile test
+          python -m scripts.datasets verify --profile test
       - name: Compile changed Python files
-        run: python -m py_compile trustworthy/*.py trustworthy/tests/*.py fcm_v2/*.py fcm_v2/tests/*.py preprocess.py train.py
+        run: python -m py_compile trustworthy/*.py trustworthy/tests/*.py fcm_v2/*.py fcm_v2/tests/*.py preprocess.py train.py scripts/datasets.py tests/test_dataset_registry.py

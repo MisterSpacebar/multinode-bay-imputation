@@ -10,9 +10,6 @@ on:
       - "scripts/**"
       - "datasets/**"
       - "tests/**"
-      - "scripts/**"
-      - "datasets/**"
-      - "tests/**"
       - ".github/workflows/trustworthy-tests.yml"
   push:
     branches: [main]
@@ -21,6 +18,9 @@ on:
       - "fcm_v2/**"
       - "preprocess.py"
       - "train.py"
+      - "scripts/**"
+      - "datasets/**"
+      - "tests/**"
       - ".github/workflows/trustworthy-tests.yml"
 
 jobs:

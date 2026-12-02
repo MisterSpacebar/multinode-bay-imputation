@@ -175,9 +175,27 @@ def check(registry: dict, root: Path, manifest: dict) -> dict:
             changed.append(item["path"])
         else:
             verified += 1
-    return {"status": "pass" if not (missing or changed) and manifest["complete"] else "incomplete",
+    # A new untracked CSV can change model inputs without changing any
+    # recorded checksum. Treat every unlisted file as a snapshot mismatch.
+    expected = {item["path"] for item in rows}
+    extra = []
+    for spec in profile_groups(registry, manifest["profile"]).values():
+        folder = _within(root, spec["path"])
+        if not folder.exists():
+            continue
+        if not folder.is_dir():
+            raise DatasetError(f"Dataset root is not a directory: {spec['path']}")
+        for candidate in folder.rglob("*"):
+            if candidate.is_symlink():
+                raise DatasetError(f"Dataset symlinks are not supported: {candidate}")
+            if candidate.is_file():
+                relative = candidate.relative_to(root).as_posix()
+                if relative not in expected:
+                    extra.append(relative)
+    extra.sort()
+    return {"status": "pass" if not (missing or changed or extra) and manifest["complete"] else "incomplete",
             "verified": verified, "expected": len(rows),
-            "missing": missing, "modified": changed,
+            "missing": missing, "modified": changed, "extra": extra,
             "missing_groups_at_snapshot": manifest.get("missing_groups", []),
             "snapshot_complete": bool(manifest.get("complete"))}
 

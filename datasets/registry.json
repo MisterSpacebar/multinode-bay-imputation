@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "description": "Public directory-level registry. File-level inventories, station identifiers and raw measurements stay untracked.",
+  "profiles": {
+    "test": [
+      "synthetic_fixture"
+    ],
+    "research": [
+      "raw_measurements",
+      "trustworthy_results"
+    ],
+    "full": [
+      "raw_measurements",
+      "imputed_exports",
+      "model_checkpoints",
+      "trustworthy_results",
+      "fcm_results"
+    ]
+  },
+  "datasets": {
+    "synthetic_fixture": {
+      "path": "tests/fixtures/datasets",
+      "kind": "synthetic",
+      "description": "Small fictitious data solely for CI and demonstration"
+    },
+    "raw_measurements": {
+      "path": "water_data",
+      "kind": "raw",
+      "description": "Locally held station, buoy, rainfall and optional forcing inputs; may have restricted redistribution rights"
+    },
+    "imputed_exports": {
+      "path": "imputed_output",
+      "kind": "derived",
+      "description": "Source-separated GNN output and provenance manifests"
+    },
+    "model_checkpoints": {
+      "path": "checkpoints",
+      "kind": "checkpoint",
+      "description": "Local model weights and normalizers"
+    },
+    "trustworthy_results": {
+      "path": "trustworthy_outputs",
+      "kind": "derived",
+      "description": "Observed-only quality, episodes, GAM, hindcasts and evaluation outputs; may expose local station metadata"
+    },
+    "fcm_results": {
+      "path": "fcm_v2_outputs",
+      "kind": "derived",
+      "description": "FCM v2 local research outputs"
+    }
+  }
+}

@@ -34,3 +34,6 @@ trustworthy_outputs/
 
 # Observed-only physical FCM outputs (local station metadata)
 fcm_v2_outputs/
+
+# Local dataset inventories may reveal private station paths and source metadata
+dataset_manifests/

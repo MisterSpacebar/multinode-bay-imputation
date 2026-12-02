@@ -37,6 +37,16 @@ class DatasetRegistryTests(unittest.TestCase):
         self.assertEqual(ds.check(self.registry, self.root, manifest)["status"], "pass")
         self.assertEqual(ds.restore(self.registry, self.root, self.archive, manifest)["count"], 0)
 
+    def test_extra_untracked_file_invalidates_snapshot(self):
+        manifest = ds.inventory(self.registry, self.root, "test")
+        extra = self.root / "tests" / "fixtures" / "datasets" / "unlisted.csv"
+        extra.write_text("not in manifest\\n", encoding="utf-8")
+        result = ds.check(self.registry, self.root, manifest)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["extra"], ["tests/fixtures/datasets/unlisted.csv"])
+        extra.unlink()
+        self.assertEqual(ds.check(self.registry, self.root, manifest)["status"], "pass")
+
     def test_modified_data_never_overwritten_implicitly(self):
         manifest = ds.inventory(self.registry, self.root, "test")
         path = self.root / manifest["files"][0]["path"]

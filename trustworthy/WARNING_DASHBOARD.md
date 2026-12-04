@@ -7,6 +7,49 @@ the observed-only sensor QC, threshold states, or episode definitions.
 All outputs are clearly labeled **retrospective research estimates**, not an
 operational live warning service.
 
+## Desktop forecast viewer (Windows double-click or one launch command)
+
+You no longer need to type a new command for every station or date. From a
+Windows checkout, **double-click \`Open Warning Viewer.bat\`** in the repository
+root. The launcher uses the repository's \`.venv\` or \`venv\` interpreter if
+available, otherwise Python 3 through \`py -3\`. The GUI uses Python's built-in
+**Tkinter**; no web server or network service is involved.
+
+On any platform with Tkinter, launch once from the repository root:
+
+\`\`\`bash
+python -m trustworthy.warning_viewer
+\`\`\`
+
+The window provides:
+
+1. A dropdown with **All stations (same date)** or any exact station ID.
+2. A historical issue-date selector (YYYY-MM-DD) populated from observed
+   station records. You can also type a date manually.
+3. **Predict / hindcast** to display 1/3/7-day selected-model risks,
+   station states/status, all available Markov/DO-history/environmental
+   probabilities, and the following seven days of observed DO.
+4. **Export CSV** to save the three visible tables to a folder you choose;
+   **Generate charts / Open charts folder** for the existing retrospective
+   timeline, calibration, risk-heatmap and threshold charts.
+5. **Reload data** after refreshing the underlying observed-only CSVs.
+
+Data loading, per-date predictions, and figure generation run on worker
+threads so the window stays responsive. The viewer loads the same five
+local CSVs used by the existing CLI; it does **not** download observations,
+train a new model, alter the audited forecasting functions, or run a
+background monitoring service.
+
+If the viewer reports missing files, generate the earlier observed-only
+pipeline products listed below. Missing/suspect days are never imputed;
+stations already Severe show a status instead of a new-onset forecast.
+Cached out-of-sample monthly hindcasts are preferred; otherwise a
+separately labeled strictly historical as-of refit is used. The GUI is a
+**retrospective local research viewer, not a live warning service**.
+
+The original \`python -m trustworthy.warning_dashboard\` console commands
+remain supported and unchanged.
+
 ## Prerequisites
 
 Generate these outputs using the existing repository pipeline:

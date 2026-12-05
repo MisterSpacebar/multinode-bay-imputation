@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 from trustworthy.warning_viewer import (
     ALL_STATIONS, _issue_date, data_paths, display_value, run_query,
-    save_tables, single_station_query, station_dates,
+    save_tables, single_station_query, station_dates, available_issue_dates,
+    available_months, adjacent_issue_date,
 )
 from trustworthy.tests.test_warning_dashboard import (
     example_predictions, simple_windows, synthetic_daily, synthetic_states,
@@ -46,6 +47,52 @@ class WarningViewerTests(unittest.TestCase):
         for bad in ("2026/07/03","2026-02-30","July 3 2026"):
             with self.assertRaises(ValueError):
                 _issue_date(bad)
+
+    def test_calendar_only_offers_valid_recorded_issue_dates(self):
+        data=fixture()
+        counts=available_issue_dates(
+            data["states"],data["windows"],"A")
+        self.assertEqual(set(counts),{
+            "2026-07-02","2026-07-03","2026-07-05"})
+        self.assertTrue(all(n==1 for n in counts.values()))
+        self.assertEqual(
+            available_issue_dates(data["states"],data["windows"],"B"),{})
+        self.assertEqual(
+            available_issue_dates(data["states"],data["windows"],"C"),{})
+        included=available_issue_dates(data["states"],data["windows"],
+                                      "B",include_severe=True)
+        self.assertEqual(included,{"2026-07-03":1})
+        # Known but non-issue days, including Severe/Unknown, are excluded
+        # by default; the latter remain excluded even with Severe checked.
+        self.assertNotIn("2026-07-07",available_issue_dates(
+            data["states"],data["windows"],ALL_STATIONS,
+            include_severe=True))
+
+    def test_calendar_issue_qc_and_unknown_future_handling(self):
+        data=fixture()
+        w=data["windows"].copy()
+        w.loc[w.issue_date.eq("2026-07-05"),"status"]="issue_qc_ineligible"
+        # A future-outcome gap does NOT prevent an as-of warning
+        w.loc[w.issue_date.eq("2026-07-03"),"status"]="unknown_future"
+        counts=available_issue_dates(data["states"],w,"A")
+        self.assertIn("2026-07-03",counts)
+        self.assertNotIn("2026-07-05",counts)
+        self.assertIn("2026-07-02",counts)
+
+    def test_calendar_month_and_adjacent_date_navigation(self):
+        dates=["2025-06-28","2025-07-02","2025-07-10",
+               "2026-01-03"]
+        months=available_months({d:1 for d in dates})
+        self.assertEqual(months,[(2025,6),(2025,7),(2026,1)])
+        self.assertEqual(adjacent_issue_date(dates,"2025-07-02",-1),
+                         "2025-06-28")
+        self.assertEqual(adjacent_issue_date(dates,"2025-07-02",1),
+                         "2025-07-10")
+        self.assertIsNone(adjacent_issue_date(dates,"2025-06-28",-1))
+        self.assertIsNone(adjacent_issue_date(dates,"2026-01-03",1))
+        self.assertIsNone(adjacent_issue_date([],"2025-07-02",1))
+        with self.assertRaises(ValueError):
+            adjacent_issue_date(dates,"2025-07-02",0)
 
     def test_one_station_selected_and_comparison(self):
         data=fixture()

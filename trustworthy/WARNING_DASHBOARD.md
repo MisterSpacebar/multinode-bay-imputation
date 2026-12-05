@@ -24,15 +24,25 @@ python -m trustworthy.warning_viewer
 The window provides:
 
 1. A dropdown with **All stations (same date)** or any exact station ID.
-2. A historical issue-date selector (YYYY-MM-DD) populated from observed
-   station records. You can also type a date manually.
-3. **Predict / hindcast** to display 1/3/7-day selected-model risks,
-   station states/status, all available Markov/DO-history/environmental
-   probabilities, and the following seven days of observed DO.
-4. **Export CSV** to save the three visible tables to a folder you choose;
-   **Generate charts / Open charts folder** for the existing retrospective
-   timeline, calibration, risk-heatmap and threshold charts.
-5. **Reload data** after refreshing the underlying observed-only CSVs.
+2. A **Calendar…** date picker that only enables eligible observed issue
+   dates for the selected station. Dates with no qualifying measurements are
+   disabled; the date field is read-only. Previous/next arrows skip directly
+   to another available recorded date, even across a gap or empty month.
+   The initial selection is the most recent eligible date in the local files.
+3. In **All stations** mode, dates with at least one eligible station are
+   selectable (union, not intersection). Each enabled calendar day shows how
+   many stations have an eligible observation. Other stations are kept in the
+   resulting table with explanatory statuses.
+4. Optional **Include already-Severe dates (status only)** allows inspection
+   of observed Severe days. Severe stations are not given new-onset risks.
+   Unknown and QC-ineligible dates are never offered.
+5. **Predict / hindcast** to display three prominent horizon summaries,
+   station states/statuses, all available Markov/DO-history/environmental
+   probabilities, and the next seven days of observed DO. In all-station mode,
+   the summaries show the number of station risks available, **not a pooled
+   bay-wide event probability**.
+6. **Export CSV**, **Generate charts / Open charts folder**, and **Reload data**
+   work as before.
 
 Data loading, per-date predictions, and figure generation run on worker
 threads so the window stays responsive. The viewer loads the same five

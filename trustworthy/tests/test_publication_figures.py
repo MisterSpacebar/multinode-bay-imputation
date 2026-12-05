@@ -47,6 +47,32 @@ class PublicationFiguresTests(unittest.TestCase):
                 pf.build(root,root,root,root/"figures")
             self.assertFalse((root/"figures").exists())
 
+    def test_study_area_and_network(self):
+        with tempfile.TemporaryDirectory() as t:
+            out=Path(t)
+            source=out/"map_source.py"
+            source.write_text('SENSOR_NODES = {"A": {"lat": 25.8, "lon": -80.2, "label": "A"}}\nraise RuntimeError("must not execute")\n',encoding="utf-8")
+            g=pf.read_graph_locations(source)
+            self.assertEqual(list(g.index),["A"])
+            survey=pd.DataFrame({"site_name":["one","one","two"],"lat_dec":[25.8,25.8,25.9],
+                                 "lon_dec":[-80.1,-80.1,-80.0],
+                                 "sample_type":["Surface","Surface","Bottom"]})
+            result=pf.study_area(g,survey,out)
+            self.assertEqual(result["historical_surface_sites"],1)
+            self.assertEqual(result["legacy_graph_nodes"],1)
+            result=pf.study_area(g,None,out)
+            self.assertEqual(result["historical_surface_sites"],0)
+            for edges,name in ((pf.EDGES,"nutrient"),(pf.PHYSICAL_EDGES,"physical")):
+                concepts=sorted({x for a,b,_ in edges for x in (a,b)})
+                m=pd.DataFrame(0.,index=concepts,columns=concepts)
+                for i,(a,b,_) in enumerate(edges):
+                    m.loc[a,b]=(-1)**i*.3
+                values=pf.fcm_network(m,edges,out,name,"Synthetic FCM")
+                self.assertEqual(len(values),len(edges))
+                self.assertEqual(values[1]["weight"],-.3)
+                for ext in ("png","pdf","svg"):
+                    self.assertGreater((out/f"{name}.{ext}").stat().st_size,100)
+
     def test_full_render(self):
         with tempfile.TemporaryDirectory() as t:
             root=Path(t); out=root/"out"; out.mkdir()

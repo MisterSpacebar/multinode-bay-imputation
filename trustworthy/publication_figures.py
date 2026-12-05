@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import shutil
@@ -12,7 +13,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+from matplotlib.lines import Line2D
 
 STATES = ("Normal", "Moderate", "Severe")
 MODELS = ("fcm_linear_physical", "fcm_linear_do", "ridge_physical", "persistence")
@@ -286,15 +288,144 @@ def brier(frame,out):
     ax.axhline(0,color=GRAY,ls=":")
     ax.set(xticks=range(3),xticklabels=["1 day","3 days","7 days"],
            ylabel="Brier(state climatology) − Brier(model)")
-    ax.legend(frameon=False); ax.grid(axis="y",alpha=.2)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False)
+    fig.subplots_adjust(bottom=.24)
+    ax.grid(axis="y",alpha=.2)
     save(fig,out,"brier_skill")
+    return json.loads(f[["horizon_days","model","n","brier_reference_minus_model","lo","hi"]].to_json(orient="records")) if "n" in f else json.loads(f[["horizon_days","model","brier_reference_minus_model","lo","hi"]].to_json(orient="records"))
 
 
-def build(root, trusted, fcm, out, public_only=False):
+
+PHYSICAL_EDGES = (
+    ("Net Water (Rain−PET)", "Salinity", ""),
+    ("Water Temp", "ODO (mg/L)", ""),
+    ("Water Temp", "ODO (%Sat)", ""),
+    ("Salinity", "ODO (mg/L)", ""),
+    ("Salinity", "ODO (%Sat)", ""),
+)
+SHORT_LABEL = {
+    "Net Water (Rain−PET)": "Net water balance",
+    "Water Temp": "Water temperature",
+    "ODO (mg/L)": "DO concentration",
+    "ODO (%Sat)": "DO saturation",
+    "NO₂+NO₃": "NO₂ + NO₃",
+}
+
+
+def fcm_network(frame, edges, out, name, title):
+    """Selected signed lagged edges; repeated concepts on either side are intentional."""
+    require(frame.index.is_unique and frame.columns.is_unique, "Duplicate FCM labels")
+    values = finite([frame.loc[a,b] for a,b,_ in edges], "FCM weights", -1, 1)
+    left = list(dict.fromkeys(a for a,_,_ in edges))
+    right = list(dict.fromkeys(b for _,b,_ in edges))
+    ly = dict(zip(left, np.linspace(.83,.17,len(left))))
+    ry = dict(zip(right, np.linspace(.85,.15,len(right))))
+    fig, ax = plt.subplots(figsize=(7.1,3.5))
+    ax.set(xlim=(0,1), ylim=(0,1))
+    ax.axis("off")
+    for name_, y in ly.items():
+        ax.text(.23,y,SHORT_LABEL.get(name_,name_),ha="right",va="center",
+                fontsize=9,bbox=dict(boxstyle="round,pad=.35",fc="#EAF3F7",ec=BLUE,lw=.8))
+    for name_, y in ry.items():
+        ax.text(.77,y,SHORT_LABEL.get(name_,name_),ha="left",va="center",
+                fontsize=9,bbox=dict(boxstyle="round,pad=.35",fc="#F1F3F4",ec=GRAY,lw=.8))
+    for (a,b,_),w in zip(edges,values):
+        if w == 0:
+            continue
+        ax.add_patch(FancyArrowPatch((.25,ly[a]),(.75,ry[b]),arrowstyle="-|>",
+                     mutation_scale=10,color=BLUE if w>0 else ORANGE,
+                     linestyle="-" if w>0 else "--",lw=.8+4*abs(w),alpha=.85,
+                     shrinkA=0,shrinkB=0))
+    ax.text(.23,.96,"Source at t",ha="right",weight="bold")
+    ax.text(.77,.96,"Target at t+1",ha="left",weight="bold")
+    fig.suptitle(title,fontsize=11)
+    fig.legend(handles=[Line2D([0],[0],color=BLUE,label="Positive"),
+                        Line2D([0],[0],color=ORANGE,ls="--",label="Negative")],
+               loc="lower center",ncol=2,frameon=False)
+    fig.text(.5,.11,"Width scales with |weight|; selected lagged associations, not causal effects.",
+             ha="center",fontsize=8)
+    fig.subplots_adjust(bottom=.18,top=.9)
+    save(fig,out,name)
+    return [{"source":a,"target":b,"weight":float(w)}
+            for (a,b,_),w in zip(edges,values)]
+
+
+def read_graph_locations(path):
+    """Read published legacy graph-node metadata without executing map code."""
+    module=ast.parse(path.read_text(encoding="utf-8"))
+    matches=[n.value for n in module.body if isinstance(n,ast.Assign)
+             and any(isinstance(t,ast.Name) and t.id=="SENSOR_NODES" for t in n.targets)]
+    require(len(matches)==1,"Expected one SENSOR_NODES literal")
+    raw=ast.literal_eval(matches[0])
+    g=pd.DataFrame.from_dict(raw,orient="index")
+    require(len(g)>0 and g.index.is_unique,"Empty or duplicate graph metadata")
+    finite(g.lat,"latitude",-90,90); finite(g.lon,"longitude",-180,180)
+    return g
+
+
+def study_area(graph, survey, out, basemap=False):
+    """Geographic location inventory, not a hydrodynamic map or deployment audit."""
+    fig, ax = plt.subplots(figsize=(6.4,6.3))
+    n=0
+    if survey is not None:
+        d=survey.copy()
+        require({"site_name","lat_dec","lon_dec","sample_type"}.issubset(d.columns),
+                "Survey lacks location columns")
+        d=d[d.sample_type.eq("Surface")].copy()
+        for col in ("lat_dec","lon_dec"):
+            d[col]=pd.to_numeric(d[col],errors="coerce")
+        d=d.dropna(subset=["site_name","lat_dec","lon_dec"])
+        require(len(d)>0,"No historical surface station coordinates")
+        finite(d.lat_dec,"survey latitude",-90,90)
+        finite(d.lon_dec,"survey longitude",-180,180)
+        d=d.groupby("site_name")[["lat_dec","lon_dec"]].median()
+        n=len(d)
+        ax.scatter(d.lon_dec,d.lat_dec,s=22,facecolors="white",edgecolors=GRAY,
+                   linewidths=.8,label=f"Historical surface survey sites (n={n})",zorder=3)
+    ax.scatter(graph.lon,graph.lat,s=48,marker="D",color=BLUE,edgecolors="white",
+               linewidths=.7,label=f"Legacy graph nodes (n={len(graph)})",zorder=4)
+    for key,row in graph.iterrows():
+        ax.annotate(row["label"],(row.lon,row.lat),xytext=(6,4),
+                    textcoords="offset points",fontsize=8,zorder=5,
+                    bbox=dict(fc="white",ec="none",alpha=.8,pad=1))
+    ax.set(xlabel="Longitude (°)",ylabel="Latitude (°)",
+           title="Biscayne Bay monitoring locations" if n else "Biscayne Bay legacy graph-node locations")
+    ax.ticklabel_format(useOffset=False,style="plain")
+    ax.set_aspect(1/np.cos(np.deg2rad(float(graph.lat.mean()))))
+    ax.margins(.14)
+    if basemap:
+        try:
+            import contextily as ctx
+        except ImportError as exc:
+            raise ValueError("--basemap requires contextily and its dependencies") from exc
+        ctx.add_basemap(ax,crs="EPSG:4326",source=ctx.providers.Esri.WorldGrayCanvas,
+                        reset_extent=True)
+    else:
+        ax.grid(alpha=.22)
+    ax.annotate("N",xy=(.06,.96),xytext=(.06,.86),xycoords="axes fraction",
+                ha="center",arrowprops=dict(arrowstyle="->",color=GRAY))
+    handles,labels=ax.get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",frameon=False)
+    fig.subplots_adjust(bottom=.16)
+    save(fig,out,"study_area")
+    return {"legacy_graph_nodes":len(graph),"historical_surface_sites":n,
+            "basemap":"Esri WorldGrayCanvas" if basemap else "none; coordinate plot",
+            "location_scope":"legacy graph nodes; not verified individual deployments"}
+
+
+def build(root, trusted, fcm, out, public_only=False, survey=None, basemap=False):
     root,trusted,fcm,out=map(Path,(root,trusted,fcm,out))
     sources={"nutrient":root/"analysis/fcm_weights_nutrient.csv",
+             "physical":root/"analysis/fcm_weights_physical.csv",
+             "graph_locations":root/"paper_figure.py",
              "anomalies":root/"analysis/dieoff_anomalies.csv",
              **{k:root/v for k,v in LEGACY.items()}}
+    if survey is not None:
+        require(not public_only,"Survey coordinates are local; omit --survey in public-only mode")
+        sources["survey"]=Path(survey)
+    elif not public_only and (root/"water_data/2021_to_2024/BB_thru2024.csv").is_file():
+        sources["survey"]=root/"water_data/2021_to_2024/BB_thru2024.csv"
     if not public_only:
         sources.update(matrix=trusted/"episode_dynamics/transition_matrix_pooled.csv",
                        survival=trusted/"episode_dynamics/survival_curves.csv",
@@ -316,12 +447,18 @@ def build(root, trusted, fcm, out, public_only=False):
     pathways(out)
     manifest["results"]["nutrient_edges"]=nutrient(read("nutrient",index_col=0),out)
     anomalies(read("anomalies"),out)
+    manifest["results"]["study_area"]=study_area(read_graph_locations(sources["graph_locations"]),
+        read("survey",encoding="latin-1") if "survey" in sources else None,out,basemap)
+    manifest["results"]["physical_network_edges"]=fcm_network(read("physical",index_col=0),
+        PHYSICAL_EDGES,out,"fcm_physical_network","Selected physical FCM associations (daily lag)")
+    fcm_network(read("nutrient",index_col=0),EDGES,out,"fcm_nutrient_network",
+                "Selected nutrient FCM associations (monthly lag)")
     if not public_only:
         manifest["results"].update(transitions(read("matrix"),out))
         survival(read("survival"),out)
         manifest["results"]["exposure"]=exposure(read("fcm"),read("baseline"),out)
         manifest["results"]["warning"]=warning(read("warning"),out)
-        brier(read("brier"),out)
+        manifest["results"]["brier"]=brier(read("brier"),out)
     manifest["outputs"]={p.name:hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in sorted(out.iterdir()) if p.is_file()}
     (out/"manifest.json").write_text(json.dumps(manifest,indent=2,allow_nan=False)+"\n",encoding="utf-8")
@@ -335,9 +472,11 @@ def main():
     ap.add_argument("--fcm",type=Path,default=Path("fcm_v2_outputs"))
     ap.add_argument("--out",type=Path,default=Path("trustworthy_outputs/publication_figures"))
     ap.add_argument("--public-only",action="store_true")
+    ap.add_argument("--survey",type=Path,help="Local historical survey CSV (full mode only)")
+    ap.add_argument("--basemap",action="store_true",help="Opt in to online Esri tiles; requires contextily")
     args=ap.parse_args()
     try:
-        result=build(args.root,args.trusted,args.fcm,args.out,args.public_only)
+        result=build(args.root,args.trusted,args.fcm,args.out,args.public_only,args.survey,args.basemap)
     except (ValueError,KeyError,FileNotFoundError) as exc:
         ap.error(str(exc))
     print(f"Generated {len(result['outputs'])} figure assets in {args.out}")

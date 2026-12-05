@@ -81,8 +81,12 @@ def pathways(out):
                  ("metabolism","hypoxia"), ("exchange","hypoxia"),
                  ("respiration","hypoxia")):
         x,y,_=boxes[a]; u,v,_=boxes[b]
-        ax.annotate("", (u,v+.46), (x,y-.46),
-                    arrowprops={"arrowstyle":"->","color":GRAY,"lw":1.1})
+        if a == "oxygen":
+            ax.plot([x, .1, .1, 3.6], [y-.46, y-.65, 1.1, 1.1], color=GRAY, lw=1.1)
+            ax.annotate("", (3.6, .65), (3.6, 1.1), arrowprops={"arrowstyle":"->","color":GRAY,"lw":1.1})
+        else:
+            ax.annotate("", (u,v+.46), (x,y-.46),
+                        arrowprops={"arrowstyle":"->","color":GRAY,"lw":1.1})
     ax.set_title("Hypothesized pathways, not estimated causal effects", fontsize=10)
     save(fig, out, "environmental_pathways")
 
@@ -99,7 +103,7 @@ def nutrient(frame, out):
     ax.barh(y, values, color=[BLUE if v >= 0 else ORANGE for v in values])
     ax.set_yticks(y, [e[2] for e in EDGES]); ax.invert_yaxis()
     ax.axvline(0, color=GRAY, lw=.8)
-    ax.set(xlabel="Normalized lagged association (not causal)", xlim=(-.48,.65))
+    ax.set(xlabel="Normalized lagged association (not causal)", xlim=(min(-.1, float(values.min())-.13), max(.1, float(values.max())+.13)))
     for i,v in enumerate(values):
         ax.text(v + (.015 if v >= 0 else -.015), i, f"{v:+.3f}",
                 ha="left" if v >= 0 else "right", va="center", fontsize=8)

@@ -406,6 +406,9 @@ def main():
             self._refresh_date_controls()
             self._clear_results()
             self._describe_available_date()
+            if not self.busy:
+                self.status_text.set("Station/date selection changed. "
+                                     "Click Predict / hindcast to update the results.")
 
         def _describe_available_date(self):
             date = self.date.get()
@@ -414,12 +417,15 @@ def main():
                 return
             count = self.available_counts[date]
             n_options = len(self.available_counts)
+            label = "recorded" if self.include_severe.get() else "forecast-eligible"
             if self.station.get() == ALL_STATIONS:
                 self.date_info.set(
-                    f"{count} station{'s' if count != 1 else ''} eligible on {date}"
+                    f"{count} {label} station{'s' if count != 1 else ''} on {date}"
                     f" · {n_options} available dates")
             else:
-                self.date_info.set(f"{n_options} available dates for this station")
+                self.date_info.set(
+                    f"{n_options} available dates ({label}; "
+                    f"{min(self.available_counts)} to {max(self.available_counts)})")
 
         def _refresh_date_controls(self, disabled=False):
             valid = bool(self.available_counts) and not disabled
@@ -444,6 +450,8 @@ def main():
                 self._refresh_date_controls()
                 self._clear_results()
                 self._describe_available_date()
+                self.status_text.set("Date changed. Click Predict / hindcast "
+                                     "to update the results.")
 
         def _clear_results(self):
             self.result = None
@@ -531,9 +539,9 @@ def main():
                           state="normal" if count else "disabled",
                           command=lambda d=stamp: self._choose_calendar_day(d))
                     btn.grid(row=row, column=col, padx=2, pady=2, sticky="nsew")
-            info = ("Select a numbered day; disabled dates lack eligible data."
+            info = ("Choose a highlighted day; disabled dates lack qualifying data."
                     if self.station.get() != ALL_STATIONS else
-                    "Numbers below days show stations with eligible observations.")
+                    "Day labels show the number of stations with qualifying data.")
             ttk.Label(popup, text=info, foreground="#526574").grid(
                 row=9, column=0, columnspan=7, sticky="w", padx=9, pady=(5, 10))
 
@@ -545,6 +553,8 @@ def main():
             self._refresh_date_controls()
             self._clear_results()
             self._describe_available_date()
+            self.status_text.set("Date selected. Click Predict / hindcast "
+                                 "to update the results.")
 
         def _update_summary_cards(self, overview):
             if overview.empty:

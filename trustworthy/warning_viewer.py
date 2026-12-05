@@ -489,6 +489,11 @@ def main():
             popup.update_idletasks()
             x = self.calendar_btn.winfo_rootx()
             y = self.calendar_btn.winfo_rooty() + self.calendar_btn.winfo_height()
+            # Keep the month picker visible on a single laptop display.
+            x = min(x, max(0, popup.winfo_screenwidth() -
+                           popup.winfo_reqwidth() - 16))
+            y = min(y, max(0, popup.winfo_screenheight() -
+                           popup.winfo_reqheight() - 48))
             popup.geometry(f"+{x}+{y}")
             popup.focus_set()
 

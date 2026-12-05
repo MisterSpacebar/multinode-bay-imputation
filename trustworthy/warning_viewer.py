@@ -7,6 +7,8 @@ imported only when launching the UI, so pure backend tests run headlessly.
 from __future__ import annotations
 
 import argparse
+import calendar
+from bisect import bisect_left, bisect_right
 import math
 import os
 import queue
@@ -76,6 +78,55 @@ def station_dates(states: pd.DataFrame, station: str) -> list[str]:
     else:
         rows = states
     return sorted(rows.date.dt.strftime("%Y-%m-%d").unique(), reverse=True)
+
+
+
+def available_issue_dates(states: pd.DataFrame, windows: pd.DataFrame,
+                          station: str, include_severe=False) -> dict[str, int]:
+    """Only dates backed by eligible observed issue-day data.
+
+    Counts DISTINCT stations, never duplicate 1/3/7-day horizon windows.
+    Any station with an eligible Normal/Moderate day can contribute to a date;
+    optional Severe days are inspectable as status only, not new-onset risks.
+    Unknown, absent and QC-ineligible days are never selectable.
+    """
+    w = windows[["node", "issue_date", "origin_state", "status"]].copy()
+    valid = (w.origin_state.isin(("Normal", "Moderate")) &
+             w.status.ne("issue_qc_ineligible"))
+    eligible = w.loc[valid, ["node", "issue_date"]].drop_duplicates()
+    eligible["date"] = pd.to_datetime(eligible.issue_date, errors="raise")
+    s = states.loc[states.state.isin(("Normal", "Moderate")),
+                   ["node", "date"]].drop_duplicates()
+    available = eligible[["node", "date"]].merge(
+        s, on=["node", "date"], how="inner", validate="one_to_one")
+    if include_severe:
+        severe = states.loc[states.state.eq("Severe"), ["node", "date"]].drop_duplicates()
+        available = pd.concat([available, severe], ignore_index=True).drop_duplicates()
+    if station != ALL_STATIONS:
+        available = available.loc[available.node.eq(station)]
+    if available.empty:
+        return {}
+    counts = available.groupby("date").node.nunique().sort_index()
+    return {day.strftime("%Y-%m-%d"): int(n) for day, n in counts.items()}
+
+
+def available_months(date_counts: dict[str, int]) -> list[tuple[int, int]]:
+    """Months with one or more selectable observed dates, in ascending order."""
+    return sorted({(int(day[:4]), int(day[5:7])) for day in date_counts})
+
+
+def adjacent_issue_date(dates: list[str], selected: str, direction: int) -> str | None:
+    """Move to a real available date; skip empty calendar days and months."""
+    if direction not in (-1, 1):
+        raise ValueError("Date step must be -1 or 1")
+    ascending = sorted(set(dates))
+    if not ascending:
+        return None
+    if direction < 0:
+        index = bisect_left(ascending, selected) - 1
+        return ascending[index] if index >= 0 else None
+    index = bisect_right(ascending, selected)
+    return ascending[index] if index < len(ascending) else None
 
 
 def _issue_date(text: str) -> str:
@@ -189,6 +240,11 @@ def main():
             self.busy = False
             self.station = tk.StringVar(value=ALL_STATIONS)
             self.date = tk.StringVar()
+            self.include_severe = tk.BooleanVar(value=False)
+            self.date_info = tk.StringVar(value="Available observed issue dates only")
+            self.available_counts = {}
+            self.calendar_popup = None
+            self.calendar_month = None
             self.status_text = tk.StringVar(value="Loading local prediction data…")
             self._make_layout(ttk)
             self.after(100, self._poll_messages)
@@ -203,35 +259,78 @@ def main():
                       "DO-history selected for 1/3 days; Markov for 7 days.",
                       foreground="#555555").pack(anchor="w", pady=(2, 14))
             toolbar = ttk.Frame(frame)
-            toolbar.pack(fill="x", pady=(0, 10))
-            ttk.Label(toolbar, text="Station").grid(row=0, column=0, sticky="w")
-            self.station_box = ttk.Combobox(toolbar, textvariable=self.station,
-                                            state="readonly", width=49)
+            toolbar.pack(fill="x", pady=(0, 4))
+            ttk.Label(toolbar, text="Station / selection").grid(
+                row=0, column=0, sticky="w")
+            self.station_box = ttk.Combobox(
+                toolbar, textvariable=self.station, state="readonly", width=49)
             self.station_box.grid(row=1, column=0, sticky="ew", padx=(0, 12))
             self.station_box.bind("<<ComboboxSelected>>", self._station_changed)
-            ttk.Label(toolbar, text="Issue date (YYYY-MM-DD)").grid(row=0, column=1, sticky="w")
-            self.date_box = ttk.Combobox(toolbar, textvariable=self.date, width=17)
-            self.date_box.grid(row=1, column=1, sticky="ew", padx=(0, 12))
-            self.date_box.bind("<Return>", lambda _: self._run_forecast())
+
+            ttk.Label(toolbar, text="Recorded issue date").grid(
+                row=0, column=1, columnspan=4, sticky="w")
+            self.prev_date_btn = ttk.Button(
+                toolbar, text="◀", width=3, command=lambda: self._step_date(-1))
+            self.prev_date_btn.grid(row=1, column=1, padx=(0, 3))
+            self.date_box = ttk.Entry(toolbar, textvariable=self.date,
+                                      state="readonly", width=14)
+            self.date_box.grid(row=1, column=2, sticky="ew")
+            self.calendar_btn = ttk.Button(
+                toolbar, text="Calendar…", command=self._open_calendar)
+            self.calendar_btn.grid(row=1, column=3, padx=(3, 3))
+            self.next_date_btn = ttk.Button(
+                toolbar, text="▶", width=3, command=lambda: self._step_date(1))
+            self.next_date_btn.grid(row=1, column=4, padx=(0, 12))
             self.go = ttk.Button(toolbar, text="Predict / hindcast",
                                  command=self._run_forecast, state="disabled")
-            self.go.grid(row=1, column=2, padx=4)
-            self.reload_btn = ttk.Button(toolbar, text="Reload data",
-                                         command=self._start_load)
-            self.reload_btn.grid(row=1, column=3, padx=4)
-            self.export_btn = ttk.Button(toolbar, text="Export CSV",
-                                         command=self._export, state="disabled")
-            self.export_btn.grid(row=1, column=4, padx=4)
-            self.charts_btn = ttk.Button(toolbar, text="Generate charts",
-                                         command=self._generate_charts, state="disabled")
-            self.charts_btn.grid(row=1, column=5, padx=4)
-            self.open_btn = ttk.Button(toolbar, text="Open charts folder",
-                                       command=self._open_charts)
-            self.open_btn.grid(row=1, column=6, padx=4)
+            self.go.grid(row=1, column=5, padx=4, sticky="ew")
             toolbar.columnconfigure(0, weight=2)
+            toolbar.columnconfigure(2, weight=1)
+            options = ttk.Frame(frame)
+            options.pack(fill="x", pady=(0, 7))
+            self.severe_btn = ttk.Checkbutton(
+                options, text="Include already-Severe dates (status only)",
+                variable=self.include_severe, command=self._station_changed)
+            self.severe_btn.pack(side="left", padx=(0, 14))
+            ttk.Label(options, textvariable=self.date_info,
+                      foreground="#375775").pack(side="left", padx=(0, 16))
+            self.open_btn = ttk.Button(options, text="Open charts folder",
+                                       command=self._open_charts)
+            self.open_btn.pack(side="right", padx=4)
+            self.charts_btn = ttk.Button(options, text="Generate charts",
+                                         command=self._generate_charts,
+                                         state="disabled")
+            self.charts_btn.pack(side="right", padx=4)
+            self.export_btn = ttk.Button(options, text="Export CSV",
+                                         command=self._export, state="disabled")
+            self.export_btn.pack(side="right", padx=4)
+            self.reload_btn = ttk.Button(options, text="Reload data",
+                                         command=self._start_load)
+            self.reload_btn.pack(side="right", padx=4)
+
             ttk.Label(frame, textvariable=self.status_text,
                       foreground="#375775", wraplength=1100).pack(
                           fill="x", anchor="w", pady=(0, 9))
+            self.metrics_row = ttk.Frame(frame)
+            self.metrics_row.pack(fill="x", pady=(0, 9))
+            self.metric_values = {}
+            self.metric_descriptions = {}
+            for i, horizon in enumerate(HORIZONS):
+                card = ttk.LabelFrame(self.metrics_row,
+                    text=f"Severe hypoxia within {horizon} day{'s' if horizon != 1 else ''}",
+                    padding=(12, 7))
+                card.grid(row=0, column=i, padx=(0 if i == 0 else 5, 5),
+                          sticky="ew")
+                self.metrics_row.columnconfigure(i, weight=1)
+                number = tk.StringVar(value="—")
+                detail = tk.StringVar(value="Choose a date and run a hindcast")
+                ttk.Label(card, textvariable=number,
+                          font=("Segoe UI", 18, "bold")).pack(anchor="w")
+                ttk.Label(card, textvariable=detail,
+                          foreground="#526574", wraplength=300).pack(anchor="w")
+                self.metric_values[horizon] = number
+                self.metric_descriptions[horizon] = detail
+
             self.book = ttk.Notebook(frame)
             self.book.pack(fill="both", expand=True)
             self.tables = {}
@@ -276,6 +375,9 @@ def main():
             self.go.configure(state="disabled")
             self.reload_btn.configure(state="disabled")
             self.charts_btn.configure(state="disabled")
+            self.station_box.configure(state="disabled")
+            self.severe_btn.configure(state="disabled")
+            self._refresh_date_controls(disabled=True)
             self.status_text.set({
                 "load": "Loading and validating local CSVs…",
                 "query": "Calculating historical predictions (all-station fits may take longer)…",
@@ -294,16 +396,194 @@ def main():
         def _station_changed(self, _event=None):
             if self.data is None:
                 return
-            options = station_dates(self.data["states"], self.station.get())
-            self.date_box.configure(values=options)
-            if options and self.date.get() not in options:
-                self.date.set(options[0])
+            self.available_counts = available_issue_dates(
+                self.data["states"], self.data["windows"],
+                self.station.get(), self.include_severe.get())
+            choices = sorted(self.available_counts)
+            if self.date.get() not in self.available_counts:
+                self.date.set(choices[-1] if choices else "")
+            self._close_calendar()
+            self._refresh_date_controls()
+            self._clear_results()
+            self._describe_available_date()
+
+        def _describe_available_date(self):
+            date = self.date.get()
+            if not date or date not in self.available_counts:
+                self.date_info.set("No eligible recorded issue dates for this selection")
+                return
+            count = self.available_counts[date]
+            n_options = len(self.available_counts)
+            if self.station.get() == ALL_STATIONS:
+                self.date_info.set(
+                    f"{count} station{'s' if count != 1 else ''} eligible on {date}"
+                    f" · {n_options} available dates")
+            else:
+                self.date_info.set(f"{n_options} available dates for this station")
+
+        def _refresh_date_controls(self, disabled=False):
+            valid = bool(self.available_counts) and not disabled
+            self.calendar_btn.configure(state="normal" if valid else "disabled")
+            selected = self.date.get()
+            dates = list(self.available_counts)
+            prev = adjacent_issue_date(dates, selected, -1)
+            next_day = adjacent_issue_date(dates, selected, 1)
+            self.prev_date_btn.configure(
+                state="normal" if valid and prev else "disabled")
+            self.next_date_btn.configure(
+                state="normal" if valid and next_day else "disabled")
+            if not disabled:
+                self.go.configure(state="normal" if valid and not self.busy
+                                  else "disabled")
+
+        def _step_date(self, direction):
+            option = adjacent_issue_date(
+                list(self.available_counts), self.date.get(), direction)
+            if option:
+                self.date.set(option)
+                self._refresh_date_controls()
+                self._clear_results()
+                self._describe_available_date()
+
+        def _clear_results(self):
+            self.result = None
+            self.export_btn.configure(state="disabled")
+            for name, (tree, _) in self.tables.items():
+                tree.delete(*tree.get_children())
+            for horizon in HORIZONS:
+                self.metric_values[horizon].set("—")
+                self.metric_descriptions[horizon].set(
+                    "Select a recorded date and run a hindcast")
+
+        def _close_calendar(self):
+            popup = self.calendar_popup
+            self.calendar_popup = None
+            if popup is not None and popup.winfo_exists():
+                popup.destroy()
+
+        def _open_calendar(self):
+            if not self.available_counts or self.busy:
+                return
+            self._close_calendar()
+            popup = tk.Toplevel(self)
+            self.calendar_popup = popup
+            popup.title("Select an available observation date")
+            popup.resizable(False, False)
+            popup.transient(self)
+            popup.protocol("WM_DELETE_WINDOW", self._close_calendar)
+            popup.bind("<Escape>", lambda _: self._close_calendar())
+            selected = self.date.get()
+            if selected:
+                self.calendar_month = (int(selected[:4]), int(selected[5:7]))
+            else:
+                self.calendar_month = available_months(self.available_counts)[-1]
+            self._draw_calendar()
+            popup.update_idletasks()
+            x = self.calendar_btn.winfo_rootx()
+            y = self.calendar_btn.winfo_rooty() + self.calendar_btn.winfo_height()
+            popup.geometry(f"+{x}+{y}")
+            popup.focus_set()
+
+        def _move_calendar_month(self, direction):
+            months = available_months(self.available_counts)
+            idx = months.index(self.calendar_month) + direction
+            if 0 <= idx < len(months):
+                self.calendar_month = months[idx]
+                self._draw_calendar()
+
+        def _draw_calendar(self):
+            popup = self.calendar_popup
+            if popup is None or not popup.winfo_exists():
+                return
+            for item in popup.winfo_children():
+                item.destroy()
+            months = available_months(self.available_counts)
+            year, month = self.calendar_month
+            idx = months.index(self.calendar_month)
+            head = ttk.Frame(popup, padding=8)
+            head.grid(row=0, column=0, columnspan=7, sticky="ew")
+            ttk.Button(head, text="◀", width=3,
+                       state="normal" if idx else "disabled",
+                       command=lambda: self._move_calendar_month(-1)).pack(side="left")
+            ttk.Label(head, text=f"{calendar.month_name[month]} {year}",
+                      font=("Segoe UI", 12, "bold")).pack(
+                          side="left", expand=True, padx=32)
+            ttk.Button(head, text="▶", width=3,
+                       state="normal" if idx < len(months)-1 else "disabled",
+                       command=lambda: self._move_calendar_month(1)).pack(side="right")
+            for col, name in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+                ttk.Label(popup, text=name, anchor="center", width=8).grid(
+                    row=1, column=col, pady=(0, 4))
+            for row, week in enumerate(calendar.monthcalendar(year, month), start=2):
+                for col, day in enumerate(week):
+                    if day == 0:
+                        ttk.Label(popup, text=" ", width=8).grid(
+                            row=row, column=col, padx=2, pady=2)
+                        continue
+                    stamp = f"{year:04d}-{month:02d}-{day:02d}"
+                    count = self.available_counts.get(stamp)
+                    # In all-station mode, second line shows the number of
+                    # forecast-eligible stations on each calendar date.
+                    caption = str(day)
+                    if count and self.station.get() == ALL_STATIONS:
+                        caption += f"\n{count} site{'s' if count != 1 else ''}"
+                    btn = ttk.Button(popup, text=caption, width=9,
+                          state="normal" if count else "disabled",
+                          command=lambda d=stamp: self._choose_calendar_day(d))
+                    btn.grid(row=row, column=col, padx=2, pady=2, sticky="nsew")
+            info = ("Select a numbered day; disabled dates lack eligible data."
+                    if self.station.get() != ALL_STATIONS else
+                    "Numbers below days show stations with eligible observations.")
+            ttk.Label(popup, text=info, foreground="#526574").grid(
+                row=9, column=0, columnspan=7, sticky="w", padx=9, pady=(5, 10))
+
+        def _choose_calendar_day(self, date):
+            if date not in self.available_counts:
+                return
+            self.date.set(date)
+            self._close_calendar()
+            self._refresh_date_controls()
+            self._clear_results()
+            self._describe_available_date()
+
+        def _update_summary_cards(self, overview):
+            if overview.empty:
+                return
+            for horizon in HORIZONS:
+                column = f"risk_{horizon}d"
+                if column not in overview:
+                    continue
+                risks = pd.to_numeric(overview[column], errors="coerce")
+                eligible = int(risks.notna().sum())
+                if len(overview) > 1:
+                    self.metric_values[horizon].set(
+                        f"{eligible} / {len(overview)} stations")
+                    self.metric_descriptions[horizon].set(
+                        "Station-specific risks in the overview below; "
+                        "not a pooled bay-wide probability")
+                elif eligible:
+                    record = overview.iloc[0]
+                    self.metric_values[horizon].set(f"{float(risks.iloc[0]):.1%}")
+                    outcome = record.get(f"observed_severe_within_{horizon}d")
+                    happened = ("Outcome unknown" if pd.isna(outcome) else
+                                "Severe observed" if int(outcome) else
+                                "No Severe observed")
+                    model = record.get(f"model_{horizon}d", "")
+                    self.metric_descriptions[horizon].set(
+                        f"{model.replace('_', ' ').title()} · {happened}")
+                else:
+                    self.metric_values[horizon].set("Not available")
+                    self.metric_descriptions[horizon].set(
+                        str(overview.iloc[0].get("status", "No eligible forecast")))
 
         def _run_forecast(self):
             if self.data is None or self.busy:
                 return
             try:
                 date = _issue_date(self.date.get().strip())
+                if date not in self.available_counts:
+                    raise ValueError("Select a date with eligible observed data "
+                                     "using the calendar.")
             except (ValueError, TypeError) as exc:
                 messagebox.showerror("Invalid date", str(exc))
                 return
@@ -331,6 +611,8 @@ def main():
                     kind, payload, error = self.messages.get_nowait()
                     self.busy = False
                     self.reload_btn.configure(state="normal")
+                    self.station_box.configure(state="readonly")
+                    self.severe_btn.configure(state="normal")
                     if error is not None:
                         self.status_text.set(f"{kind.capitalize()} failed: {error}")
                         messagebox.showerror("Warning viewer", str(error))
@@ -349,6 +631,7 @@ def main():
                             self._fill_table(title, df)
                         self.export_btn.configure(state="normal")
                         overview, detailed, actual = payload
+                        self._update_summary_cards(overview)
                         self.status_text.set(
                             f"{self.date.get()} · {len(overview)} station(s) · "
                             f"{len(detailed)} model forecasts. "
@@ -357,7 +640,7 @@ def main():
                         self.status_text.set(f"Generated charts in {payload}")
                         messagebox.showinfo("Charts generated", f"Saved charts in:\n{payload}")
                     if self.data is not None:
-                        self.go.configure(state="normal")
+                        self._refresh_date_controls()
                         self.charts_btn.configure(state="normal")
             except queue.Empty:
                 pass

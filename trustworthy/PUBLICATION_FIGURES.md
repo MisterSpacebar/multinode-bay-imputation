@@ -40,3 +40,58 @@ At base commit 42d6e12141878234fe12cc9aedf748558e09b7b0, the selected nutrient w
 The current manuscript gives no quantitative held-out Brier or GAM result despite describing both methods. Retrieve the real local paired scores, denominators, and intervals before making comparative claims. Add the survival figure to the main text; consider moving the analytical Markov first-hit plot and graph coverage to supplementary material. The seasonal map generator only masks unobserved data if an observed column exists, so the current raster cannot by itself certify observed-only medians. Verify spatial basemap credits and map readability at final column width. No journal-specific formatting is assumed.
 
 This PR deliberately does not edit the manuscript itself or publish any local-data figure; the uploaded manuscript is not tracked in the repository.
+
+
+## Expanded paper figure set
+
+The main text target is 10–12 pages (references and appendices excluded). These
+additional source-driven figures complement the ecological pathway diagram:
+
+| Output basename | Interpretation |
+|---|---|
+| study_area | Geographic inventory of legacy graph nodes and, if the local historical survey is available, its distinct surface survey sites. Not a deployment audit or a transport map. |
+| fcm_physical_network | Selected directed daily-lag edges from the committed physical weight matrix. |
+| fcm_nutrient_network | Selected directed monthly-lag edges from the committed nutrient matrix; exact values are also in nutrient_associations and the manifest. |
+
+Solid blue edges indicate positive weights, dashed orange edges negative
+weights; width encodes absolute magnitude. These are selected empirical
+associations, not a complete network or a causal graph. Source and target
+concepts may appear on both sides to represent the lag. No model is refitted.
+
+The study-area figure reads the existing SENSOR_NODES literal from
+paper_figure.py without executing it. By default the full build also reads
+water_data/2021_to_2024/BB_thru2024.csv if present. Use --survey to specify an
+alternate local source. If absent, or in public-only mode, the figure explicitly
+shows only legacy graph nodes. The default is an offline longitude/latitude
+coordinate plot with no coastline; for a manuscript basemap install contextily
+and opt in to Esri tiles (internet required; attribution retained):
+
+```bash
+python -m trustworthy.publication_figures --basemap --out trustworthy_outputs/publication_figures_v2
+```
+
+For offline regeneration omit --basemap. If survey coordinates are supplied,
+the manifest records the source hash and count of distinct surface survey
+sites, without listing their coordinates. The figure includes all surface survey
+site types, unlike the seasonal map's filtered subset. Audit location accuracy
+and attribution before publication. The existing seasonal/coverage/event raster
+assets remain PNG-only: embedding a PNG in a PDF or SVG does not make it vector.
+
+The Brier legend now sits outside the plotting axes; the exact Brier points,
+available interval limits and case counts are recorded in the manifest.
+Public-only builds should now contain 22 figure assets; full builds 40
+(excluding manifest.json). Use a new output directory rather than overwriting
+an existing figure package.
+
+### Suggested paper layout
+
+Main text: study area; seasonal spatial patterns; conceptual mechanisms and
+selected signed FCM maps; historical event anomalies and spatial measurements;
+transition matrix; Kaplan–Meier curves; common-case exposure forecast errors;
+paired Brier differences; chronological warning operating points. Combine
+related panels where the text remains legible. Appendix: graph-node coverage,
+ST-GNN architecture/benchmark diagnostics, complete FCM matrices and detailed
+fitting equations, analytical Markov first-hit curve and first-passage
+derivation, survival and forecast sensitivity/eligibility diagnostics. Include
+GAM results only with actual paired scores and sample sizes. Keep references
+outside the main-text page count. 

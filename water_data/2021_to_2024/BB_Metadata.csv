@@ -1,0 +1,52 @@
+Column Name,Descriptive Name,Description,Unit
+record_number,Record Number,Original Record #,
+date,Date,mm/dd/yyyy,
+time,Time (EST),hh:mm,EST
+cloudcover,Sky covered by clouds,"0 indicates clear sky, 8 completely overcast sky",oktas
+wind,wind,wind speed,kt
+tide,Tide,Outgoing or Incoming,
+location,Location,Inshore or Offshore,
+depth_sample,Sample #,Unique Sample Number,
+depth_site_m,Site Depth (m),Total Depth (measured in-situ using EXO),m
+depth_site_ft,Site Depth (ft),Total Depth (taken from GPS Nav),ft
+temp,Temp (C),Temperature,degrees C
+sal,Salinity,Salinity,ppt
+spc_scm,SPC,Specific Conductance,µS/cm
+do_per,DO (%),Dissolved Oxygen,%
+do_mgL,DO (mg/L),Dissolved Oxygen,mg/L
+chl_exo_ugL,Chl-a (µg/L),In-situ Chlorophyll-a,µg/L
+ph,pH,pH,
+secchi,Secchi Depth (m),Max depth where secchi disc is still visible,m
+secchi_bot,Sea floor visible from surface,True or False ,
+sample_num,Sample Number,Sample Number,
+sample_id,Sample ID,Sample ID,
+site_name,Site Name,Site Name,
+site_type,Site Type,"Bay, Inlet, Reef, Canal, etc",
+sample_type,Sample Type,Surface or Bottom,
+agency_source,Agency Source,DERM or DEP Site,
+lon_dec,Longitude,Longitude decimal,°
+lat_dec,Latitude,Latitude decimal,°
+si,Si (µmol/L),Silicate (SiO3),µmol/L
+si_flag,Quality control flag--numeric value corresponding to different QC flags,,
+no2,NO2 (µmol/L),Nitrite,µmol/L
+no2_flag,Quality control flag--numeric value corresponding to different QC flags,,
+no3,NO3 (µmol/L),Nitrate,µmol/L
+no3_flag,Quality control flag--numeric value corresponding to different QC flags,,
+no2no3,NO2+NO3 (µmol/L),Nitrate plus Nitrite,µmol/L
+no2no3_flag,Quality control flag--numeric value corresponding to different QC flags,,
+nh4,NH4 (µmol/L),Ammonia,µmol/L
+nh4_flag,Quality control flag--numeric value corresponding to different QC flags,,
+po4,PO4 (µmol/L),Soluble Reactive Phosphate,µmol/L
+po4_flag,Quality control flag--numeric value corresponding to different QC flags,,
+din,DIN (µmol/L),Dissolved Inorganic Nitrogen (Nitrate + Nitrite + Ammonia),µmol/L
+din_flag,Quality control flag--numeric value corresponding to different QC flags,,
+tdn,TDN (µmol/L),Total Dissolved Nitrogen,µmol/L
+tdn_flag,Quality control flag--numeric value corresponding to different QC flags,,
+chl,Chl-a lab (µg/L),Chlorophyll a concentration,µg/L
+chl_flag,Quality control flag--numeric value corresponding to different QC flags,,
+pheo,Pheophytin (µg/L),Phaeophytin concentration,µg/L
+pheo_flag,Quality control flag--numeric value corresponding to different QC flags,,
+hf183,HF183 quantity,Estimated number of copies of the dna sequence defined by the HF183 assay per qPCR well,copies/well
+entero1a,Entero1A quantity,Estimated number of copies of the dna sequence defined by the Entero1A assay per qPCR well,copies/well
+dg3,DG3 quantity,Estimated number of copies of the dna sequence defined by the DG3 assay per qPCR well,copies/well
+notes,Notes,Notes from field or lab,

@@ -114,6 +114,8 @@ def km_curves(episodes: pd.DataFrame, by_station: bool = True) -> tuple[pd.DataF
     spatial/serial dependence or potentially informative censoring.
     """
     e = _episode_input(episodes)
+    # Runs already underway at the first observation have unknown duration.
+    # Exclude them rather than pretending their first recorded day is onset.
     e = e.loc[e.identifiable_onset]
     groups = [('pooled', '', t, g) for t, g in e.groupby('threshold_mgL', sort=True)]
     if by_station:

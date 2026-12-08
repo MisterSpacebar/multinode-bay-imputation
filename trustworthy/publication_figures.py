@@ -215,6 +215,8 @@ def exposure(fcm,baseline,out):
     require(not p[list(KEYS)].isna().any().any(),"Missing exposure key")
     require(((p.target_date-p.issue_date).dt.days==7).all(),"Invalid horizon dates")
     keys=list(KEYS)
+    # Use the intersection of all four models, not four separate samples.
+    # This denominator may differ from pairwise comparisons in the paper.
     shared=p.groupby(keys).model.nunique()
     shared=shared[shared.eq(len(MODELS))].reset_index()[keys]
     require(len(shared)>0,"No four-model common seven-day cases")
@@ -274,6 +276,8 @@ def brier(frame,out):
         ["markov","do_history","environmental"]) & frame.horizon_days.isin([1,3,7])]
     require(len(f)==9 and not f.duplicated(["model","horizon_days"]).any(),
             "Incomplete paired Brier comparison")
+    # This is an absolute paired Brier difference, not a normalized skill
+    # ratio: positive values favor the model (lower probability error).
     finite(f.brier_reference_minus_model,"Brier difference",-1,1)
     fig,ax=plt.subplots(figsize=(6.2,3.6))
     for i,h in enumerate((1,3,7)):
@@ -426,6 +430,8 @@ def build(root, trusted, fcm, out, public_only=False, survey=None, basemap=False
         sources["survey"]=Path(survey)
     elif not public_only and (root/"water_data/2021_to_2024/BB_thru2024.csv").is_file():
         sources["survey"]=root/"water_data/2021_to_2024/BB_thru2024.csv"
+    # Public mode deliberately omits local observed-only inputs; never
+    # substitute illustrative or manuscript values for missing results.
     if not public_only:
         sources.update(matrix=trusted/"episode_dynamics/transition_matrix_pooled.csv",
                        survival=trusted/"episode_dynamics/survival_curves.csv",

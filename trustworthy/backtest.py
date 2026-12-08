@@ -53,6 +53,8 @@ def prepare(frame: pd.DataFrame, node: str, horizon: int) -> pd.DataFrame:
     d = d.sort_values("date").set_index("date")
     if d.index.has_duplicates:
         raise ValueError(f"{node}: duplicate daily dates")
+    # Reindex before any positional shifts: one row must mean one calendar day,
+    # even when a station has an outage. Do not interpolate the missing rows.
     d = d.reindex(pd.date_range(d.index.min(), d.index.max(), freq="D"))
     for name in set(FEATURES) | {"hours_lt4"}:
         if name not in d:

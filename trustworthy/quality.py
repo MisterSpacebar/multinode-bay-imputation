@@ -194,6 +194,8 @@ def daily_targets(qc: pd.DataFrame, node: str, config: Config = Config(),
         if len(group) > expected:
             raise ValueError(f"{node} {date.date()}: more readings than expected grid slots")
         good = group["do_valid"].dropna()
+        # Use expected local-day slots, not just the rows present in the export.
+        # A short partial day must not appear to have complete DO coverage.
         coverage = len(good) / expected
         eligible = coverage >= config.min_coverage
         deployments_today = group.loc[group["do_valid"].notna(), "deployment_id"].unique()

@@ -91,6 +91,8 @@ def match_policy(d: pd.DataFrame, onsets: pd.DataFrame):
     consecutive calendar-day alerts at one station; Unknown/ineligible days or non-alert
     days end it. Each cluster is credited only to its earliest qualifying onset.
     """
+    # Unavailable thresholds are not negative alerts. Exclude those days
+    # from the scored policy and account for them in onset_accounting.
     d = d[d.avail].copy()
     d['unit'] = d.node + '|' + d.test_month
     opp = (d[d.label == 1].groupby(['node', 'first_severe_date'])

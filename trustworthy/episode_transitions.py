@@ -114,6 +114,8 @@ def observed_transitions(states: pd.DataFrame) -> pd.DataFrame:
     x = states.sort_values(['node', 'date']).copy()
     for key in ('date', 'state', 'qc_suspect'):
         x['next_' + key] = x.groupby('node', sort=False)[key].shift(-1)
+    # Grouped shift finds the next row, which may be several days later.
+    # Never treat a transition across a missing day as a one-day transition.
     ok = (x['next_date'].sub(x['date']).eq(pd.Timedelta(days=1))
           & x.state.isin(STATES) & x.next_state.isin(STATES))
     x = x.loc[ok]
@@ -138,6 +140,8 @@ def _count_cube(transitions: pd.DataFrame) -> np.ndarray:
 
 
 def _matrix_rows(counts: np.ndarray, **labels) -> list[dict]:
+    # A zero row denominator is an unestimated conditional distribution,
+    # not evidence that each destination has zero probability.
     totals = counts.sum(axis=1)
     return [dict(labels, from_state=a, to_state=b,
                  n_transitions=int(counts[i, j]), row_total=int(totals[i]),

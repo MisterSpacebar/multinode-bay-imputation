@@ -174,6 +174,9 @@ def markov_hit_probability(p,origin,horizon):
     p=np.asarray(p,float)
     if p.shape!=(3,3) or not np.isfinite(p).all() or (p<0).any() or not np.allclose(p.sum(axis=1),1):
         raise ValueError('invalid Markov matrix')
+    # Restrict P to the two non-Severe states. The row sum of Q**H is
+    # the probability of avoiding Severe on every step, even if recovery
+    # would otherwise be possible later. Its complement is first-hit risk.
     q=p[:2,:2]
     return float(np.clip(1-(np.linalg.matrix_power(q,horizon)@np.ones(2))[
         0 if origin=='Normal' else 1],0,1))

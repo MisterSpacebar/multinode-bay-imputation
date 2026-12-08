@@ -9,10 +9,11 @@ Multi-year, multi-schema loader for bay water station data.
               3 sensor channels (temp, sal, ODO), local Miami time strings,
               GPS lat/lon per row
 
-Both datasets are harmonised to a single canonical 8-feature set.  Stations
-from both years are matched by haversine distance; co-located 2025 deployments
-(L2, L3, L5 are all at the same spot) are merged via nanmean before matching.
-Unmatched 2026 platforms become new graph nodes.
+Both datasets are harmonised to a single canonical 8-feature set. The default
+preserves station sources as distinct graph nodes, including consolidated buoy
+sources. Geographic distance defines graph neighborhoods, not station identity.
+The optional preserve_sources=False path reproduces historical distance-based
+merging (including co-located 2025 deployments); use it only for compatibility.
 
 Rainfall is available for 2025 (Mar-Oct) and 2026 (Jan-May) with measured
 rain_in, temp_min, and temp_max from Miami Airport daily records. All three
@@ -517,6 +518,11 @@ def build_station_sources():
 
 
 def build_dataset(freq="5min", k_neighbours=4, preserve_sources=True):
+    """Build a shared time grid, sensor tensor, forcing arrays and spatial graph.
+
+    Missing measurements remain NaN; training constructs the observation mask.
+    Source-separated nodes are the default for downstream observed-only QC.
+    """
     if preserve_sources:
         print("Loading source-separated station nodes (no distance-based merging)...")
         clusters = build_station_sources()

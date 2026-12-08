@@ -101,6 +101,8 @@ def matched_cases(predictions: pd.DataFrame, windows: pd.DataFrame) -> pd.DataFr
     index = ['node', 'issue_date', 'window_end', 'test_month', 'horizon_days', 'origin_state', 'label']
     wide = p.pivot_table(index=index, columns='model', values='probability', aggfunc='first').reset_index()
     wide.columns.name = None
+    # Matched cases prevent an apparent gain from scoring a model on an
+    # easier subset of stations or dates than its competitors.
     wide = wide.dropna(subset=list(MODELS))
     wide['issue_date'] = pd.to_datetime(wide.issue_date)
     wide['window_end'] = pd.to_datetime(wide.window_end)
@@ -262,6 +264,8 @@ def policy_decisions(cases: pd.DataFrame, ratios=COST_RATIOS, horizons=POLICY_HO
             for r in ratios:
                 thr = {}
                 for month in d.test_month.unique():
+                    # Freeze thresholds before the test month using only
+                    # resolved earlier hindcasts, never the test labels.
                     prior = d[d.window_end < month_start(month)]
                     ok = (len(prior) >= min_cases and prior.label.sum() >= min_class
                           and (prior.label == 0).sum() >= min_class)

@@ -1,0 +1,7 @@
+# Optional ST-GNN and legacy mapping/analysis dependencies.
+# For CUDA, select the PyTorch build appropriate to your platform first.
+-r requirements.txt
+torch
+scikit-learn
+contextily
+pyproj

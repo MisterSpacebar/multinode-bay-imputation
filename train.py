@@ -89,6 +89,8 @@ class WindowDataset(Dataset):
         x   = target_x.copy()               # (W, N, F) - corrupted for input
         msk = self.true_mask[s:e].copy()    # (W, N, F)
 
+        # Artificial corruption applies only to originally observed entries.
+        # Actual sensor gaps cannot provide a reconstruction ground truth.
         if self.mask_ratio > 0:
             rng = np.random.default_rng(None if self.seed is None else self.seed + idx)
             corruption = rng.random(msk.shape) < self.mask_ratio
@@ -130,6 +132,8 @@ def train():
 
     # -- Normalise (fit only on observed values) ------------------------------
     norm = Normaliser()
+    # Fit the normalization on the earlier time block only; even summary
+    # statistics from the validation block would leak information into training.
     split = int(0.8 * T)
     norm.fit(X_raw[:split])
     X_norm = np.nan_to_num(norm.transform(X_raw), nan=0.0, posinf=0.0, neginf=0.0)
@@ -303,7 +307,8 @@ def impute(checkpoint: str):
             columns=data["feature_names"],
         )
         df.index.name = "datetime"
-        # Annotate which values were imputed vs observed
+        # Preserve the original measurement mask, not the model input mask.
+        # The observed-only QC pipeline uses these flags to exclude reconstructions.
         mask_df = pd.DataFrame(
             true_mask[:, i, :].astype(int),
             index=data["time_index"],

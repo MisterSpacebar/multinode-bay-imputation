@@ -12,7 +12,7 @@ Architecture (one forward pass over a window of T timesteps):
   │     [sensor_feats | rain | sin/cos time | mask_flags]     │
   │       → Linear → LayerNorm → ReLU → h_enc  (N, d_model)  │
   │                                                           │
-  │  2. Graph Attention (GATConv × n_layers)                  │
+  │  2. Graph Attention (custom layer × n_layers)                  │
   │     h_enc + edge_index + edge_weight                      │
   │       → h_graph  (N, d_model)                             │
   │     Each node attends to its k nearest neighbours;        │
@@ -75,7 +75,8 @@ class SpatialAttentionLayer(nn.Module):
 
         attn = (Q * K).sum(-1) * self.scale + edge_weight
 
-        # Per-destination softmax
+        # Normalize over incoming edges for each destination node, not over
+        # all graph edges. Distance is a prior on attention, not a flow model.
         attn_exp = torch.zeros(M, device=h.device, dtype=h.dtype)
         attn_exp.scatter_add_(0, dst, attn.exp())
         attn_norm = attn.exp() / (attn_exp[dst] + 1e-9)
@@ -265,7 +266,11 @@ class BayImputationGNN(nn.Module):
 # ---------------------------------------------------------------------------
 
 class Normaliser:
-    """Per-feature (across all nodes and time) z-score normalisation."""
+    """Per-feature z-score normalization over the supplied nodes/time block.
+
+    The caller must supply only training observations when fitting a model
+    for validation; this class does not perform its own temporal split.
+    """
 
     def __init__(self):
         self.mean = None   # (F,)

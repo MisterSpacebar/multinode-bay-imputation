@@ -67,7 +67,11 @@ class ConceptMap:
 
 def prepare_targets(daily: pd.DataFrame, concepts: tuple[str, ...],
                     horizon: int) -> pd.DataFrame:
-    """Append exact-future-date concept targets; leave gaps unfilled."""
+    """Append horizon targets on a complete daily calendar; leave gaps unfilled.
+
+    The caller supplies a sorted, one-row-per-day grid (see backtest.prepare).
+    Positional shifts on irregular observations would not mean calendar days.
+    """
     if horizon < 1:
         raise ValueError("horizon must be >= 1")
     frame = daily.copy()
@@ -107,6 +111,8 @@ def fit_map(frame: pd.DataFrame, concepts: tuple[str, ...],
     if not concepts or concepts[0] != "hours_lt4":
         raise ValueError("The first concept must be hours_lt4")
     valid_inputs = frame[list(concepts)].notna().all(axis=1)
+    # The target, not merely its predictor date, must precede issuance.
+    # This also excludes earlier issue dates with unfinished future windows.
     before_issue = frame["target_date"] < issued_at
     do_pairs = valid_inputs & before_issue & frame["target_hours_lt4"].notna()
     if int(do_pairs.sum()) < min_train:

@@ -1,90 +1,110 @@
-# Multinode Bay Imputation
+# North Biscayne Bay water-quality research
 
-Environmental water-quality analysis platform for **Biscayne Bay, Miami**. The project combines a spatio-temporal graph neural network (ST-GNN) for sensor data imputation, Fuzzy Cognitive Map (FCM) causal modeling, and an observed-only validation/forecasting workflow to study hypoxia (low dissolved-oxygen) risk and die-off events across a multi-node sensor network.
+**Multiple Pathways to Hypoxia in North Biscayne Bay: Environmental Drivers, Episode Dynamics, and Retrospective Risk Assessment**
 
-## What this project does
+Research code and reproducibility materials for a graduate capstone investigating low dissolved oxygen (DO), environmental associations, episode persistence and retrospective forecast skill in Biscayne Bay, Florida. The historical surface surveys cover 2021–2024; the continuous sensor analyses include 2025–2026 records. Individual stations and analysis periods have different coverage.
 
-1. **Imputation (ST-GNN):** reconstructs missing 5-minute water-quality readings (temperature, salinity, dissolved oxygen, turbidity, etc.) across 7 monitoring nodes using spatial attention (GAT) over neighboring stations and a temporal GRU encoder/decoder.
-2. **Causal modeling (FCM):** learns lagged relationships between physical forcing (rainfall, temperature), sensor features, and nutrient indicators as a Fuzzy Cognitive Map, to organize hypotheses about drivers of hypoxia and die-off events.
-3. **Observed-only validation:** a separate, stricter pipeline (`trustworthy/`, `fcm_v2/`) that never trains or backtests on imputed values, used to honestly assess forecast skill against naive baselines (persistence, climatology, etc.).
+The aim is to understand environmental stress and assess what can actually be predicted from the available observations—not to deliver an operational warning system.
 
-> Learned FCM associations are **not** causal claims — see [FCM/presentation_rundown.md](FCM/presentation_rundown.md) for evidence boundaries and validation caveats.
+## Research workflow
 
-## Data pipeline
+| Component | Purpose | Evidence boundary |
+|---|---|---|
+| Spatio-temporal graph neural network (ST-GNN) | Reconstruct missing five-minute sensor measurements using graph attention and a GRU | Retrospective imputation, not future forecasting |
+| Legacy fuzzy cognitive maps (FCMs) and event studies | Explore physical and nutrient associations and historical die-offs | Hypothesis generation; learned weights do not establish causation |
+| Observed-only QC and FCM v2 | Derive measured daily exposure and compare direct-horizon models with simple baselines | Missing observations are never replaced with reconstructions for evaluation |
+| Episode dynamics and survival | Characterize onset, duration, recovery, state transitions and censoring | Descriptive statistics conditional on observation coverage |
+| Generalized additive models (GAMs) | Examine nonlinear temperature/salinity associations and held-out performance | Conditional associations, not causal effects |
+| Markov and logistic risk models | Estimate historical 1-, 3- and 7-day severe-hypoxia risk; assess uncertainty and alert burden | Retrospective, chronological hindcasts; no validated live alerts |
 
+```text
+Raw sensor records --> ST-GNN training / export
+                         |
+                         v
+                   Source-flagged exports
+                      /              \
+            Reconstructions      Measured values only
+                   |                   |
+          Exploratory analyses    QC + daily targets
+                                       |
+                    +------------------+-------------------+
+                    |                  |                   |
+               Baselines / FCM v2   Regimes / onset     Episode dynamics
+                                                           |
+                                                  State transitions
+                                                   /             \
+                                             Survival / GAM    Warning hindcasts
+                                                                    |
+                                                         Policy / episode evaluation
+                                                                    |
+                                                             Research viewer
+
+Historical surveys + archived exploratory results + observed-only outputs
+                              --> manuscript figures
 ```
-Raw sensor/grab-sample data (water_data/)
-  → preprocess.py            harmonize schemas into (time, node, feature) arrays + spatial graph
-  → train.py / model.py      train ST-GNN with random masking → checkpoints/
-  → (imputation)             imputed_output/  (GNN-reconstructed, node-separated)
-  → trustworthy/quality.py   QA pass → trustworthy_outputs/ (observed-only daily targets, flags)
-  → fcm.py / fcm_v2/         fit FCM weights → analysis/, fcm_v2_outputs/
-  → analyze.py               channel/spatial importance, attention weights → analysis/
-  → visualize.py, map_viz.py, multinode_visuals.py, canal_stress_map*.py
-                              figures → visualizations/, multinode_visuals/, report/
+
+## Quick start
+
+Use Python 3.11 (the version used by the synthetic CI workflow). Run commands from the repository root.
+
+```bash
+git clone https://github.com/MisterSpacebar/multinode-bay-imputation.git
+cd multinode-bay-imputation
+python -m venv .venv
 ```
+
+Activate the environment with `.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in macOS/Linux Bash. Then:
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s trustworthy/tests -v
+python -m unittest discover -s fcm_v2/tests -v
+python -m unittest discover -s tests -p "test_dataset_registry.py" -v
+python -m trustworthy.publication_figures --public-only --out trustworthy_outputs/publication_public
+```
+
+This path requires neither PyTorch nor the complete local research archive. It checks synthetic cases and renders the available checked-in figure sources. It does **not** reproduce all numerical results from the historical sensor archive. Use a new or empty figure output directory on subsequent runs.
+
+## Choose a workflow
+
+| Goal | Start here |
+|---|---|
+| Reproduce available figures or inspect results | [Publication figures](trustworthy/PUBLICATION_FIGURES.md) |
+| Restore or verify the research data | [Dataset inventory](datasets/README.md) |
+| Train the ST-GNN and export station series | [Reproduction guide](docs/REPRODUCING.md#2-regenerate-sensor-exports-if-needed) |
+| Reproduce observed-only forecasts and episode results | [Reproduction guide](docs/REPRODUCING.md#3-observed-only-analysis) |
+| Explore historical risks through the desktop GUI or CLI | [Warning viewer guide](trustworthy/WARNING_DASHBOARD.md) |
+| Understand code, scientific definitions and limitations | [Methods and code map](docs/METHODS.md) |
 
 ## Repository layout
 
-| Path | Contents |
+| Path | Role |
 |---|---|
-| [preprocess.py](preprocess.py) | Multi-schema data loader; harmonizes raw station data into canonical arrays |
-| [model.py](model.py) | ST-GNN architecture (node encoder → GAT spatial attention → GRU temporal decoder) |
-| [train.py](train.py) | Windowed training loop with masked reconstruction |
-| [analyze.py](analyze.py) | Post-hoc channel/spatial importance and attention analysis |
-| [fcm.py](fcm.py) | Legacy FCM v1 (physical + nutrient concept maps, ridge-fit edges) |
-| `fcm_v2/` | Experimental observed-only, station-aware FCM — see [fcm_v2/README.md](fcm_v2/README.md) |
-| `trustworthy/` | Quality audit + retrospective backtesting pipeline — see [trustworthy/README.md](trustworthy/README.md) |
-| `baseline_models.py`, `fcm_validate.py`, `fcm_predictive_check.py`, `north_bay_holdout.py` | Baseline comparisons and hold-out validation scripts |
-| `dieoff_analysis.py`, `north_bay_hypoxia.py`, `fcm_vs_gnn_north_bay.py` | Event-focused analyses (Sept 2021 / Oct 2022 die-offs, hypoxia tracking) |
-| `visualize.py`, `map_viz*.py`, `canal_stress_map*.py`, `multinode_visuals.py`, `fcm_presentation.py`, `fcm_explainer.py`, `fcm_roadmap.py` | Figure/report generation |
-| `generate_report*.py` | Auto-generated plain-text summaries of analysis CSVs |
-| `data_quality_check.py`, `fetch_historical_weather.py` | Data auditing and external weather ingestion utilities |
-| `datasets/` | Dataset registry (`registry.json`) and reproducibility tooling — see [datasets/README.md](datasets/README.md) |
-| `scripts/datasets.py` | CLI for dataset `inventory` / `verify` / `restore` via checksums |
-| `water_data/` | Raw sensor and grab-sample inputs (local, not all tracked in git) |
-| `imputed_output/` | GNN-imputed, node-separated sensor outputs |
-| `trustworthy_outputs/` | Observed-only daily targets, station audits, event flags |
-| `analysis/`, `fcm_v2_outputs/` | Model outputs: weights, importance tables, backtest metrics |
-| `checkpoints/` | Trained ST-GNN weights (`best.pt`) and feature normalizer |
-| `visualizations/`, `multinode_visuals/`, `FCM/graphics/`, `report/` | Generated figures and slide-ready graphics |
-| `presentations/`, `project_workflow/` | Slide decks, progress notes, roadmap status |
-| `tests/` | Unit tests for dataset registry and related utilities |
+| `preprocess.py`, `model.py`, `train.py` | Sensor harmonization, graph construction, ST-GNN training and export |
+| `trustworthy/` | Observed-only quality checks, daily targets, baseline forecasts, episodes, survival, GAMs, risk and warning evaluation |
+| `fcm_v2/` | Observed-only, station-aware direct-horizon concept maps and diagnostics |
+| `fcm.py`, `fcm_*.py`, `baseline_models.py`, `analyze.py` | Legacy exploratory modeling and retrospective diagnostics (not interchangeable with the observed-only pipeline) |
+| `dieoff_analysis.py`, `north_bay_hypoxia.py`, `map_viz*.py`, `paper_figure.py`, `visualize.py` and related scripts | Historical event analyses, mapping and legacy figures |
+| `analysis/`, `report/`, `visualizations/`, `multinode_visuals/`, `FCM/` | Archived analysis tables and graphics; not all results use the same station definitions or masks |
+| `water_data/` | Sensor, survey and environmental forcing inputs; some files are checked in, but do not assume the checkout contains the complete research snapshot |
+| `datasets/`, `scripts/datasets.py` | Dataset profiles, checksum inventory, verification and local restore tooling |
+| `imputed_output/`, `checkpoints/`, `trustworthy_outputs/`, `fcm_v2_outputs/` | Generated local artifacts, ignored by Git |
+| `presentations/`, `project_workflow/` | Historical presentation and development materials |
+| `tests/`, `trustworthy/tests/`, `fcm_v2/tests/` | Synthetic regression tests |
 
-## Getting started
+## Interpreting the results
 
-This repo does not yet have a pinned dependency file. Core dependencies inferred from the code:
+- DO exposure is measured in hours below 4 or 2 mg/L. Days below the default 95% valid-DO coverage requirement are unknown; qualifying incomplete days report lower bounds, not estimated full-day exposure.
+- Stations are source-separated by default. Geographic proximity is a graph-neighborhood prior, not proof of hydraulic connectivity, instrument continuity or independent observations.
+- Legacy seven-node figures describe historical merged graph nodes. Do not assume that count or identity applies to the current source-separated pipeline.
+- Compare forecast scores on the same eligible cases and examine sample counts, exclusions and uncertainty. Overlapping risk windows are not independent events.
+- Retrospective warning probabilities and alert thresholds are research prototypes, not calibrated operational guidance or bay-wide probabilities.
 
-- PyTorch (ST-GNN model/training)
-- NumPy, Pandas, scikit-learn (preprocessing, ridge regression, FCM fitting)
-- Matplotlib, Contextily, Pyproj (geographic/figure plotting)
+See [methods and code map](docs/METHODS.md), [observed-only analysis](trustworthy/README.md), and [FCM evidence boundaries](FCM/presentation_rundown.md) for details.
 
-```powershell
-# from the repo root, with a virtual environment activated
-pip install torch numpy pandas scikit-learn matplotlib contextily pyproj
+## Reproducibility and data handling
 
-# inspect/fetch the local dataset profile you need (test/research/full)
-python scripts/datasets.py inventory
+Record the Git commit, Python/package versions, input snapshot hashes, model parameters and generated outputs used in any reported result. The dependency file specifies compatible ranges, not an exact lockfile. Keep local manifests, unreviewed station-level predictions and private source data out of new commits. Existing tracked artifacts require their own provenance and redistribution review; a checksum does not establish scientific validity or permission to redistribute.
 
-# run the pipeline
-python preprocess.py
-python train.py
-python analyze.py
-python fcm.py
-python visualize.py
-```
+For academic use, identify the capstone title, repository URL, exact commit and relevant data sources. No new code or data license is asserted by this documentation.
 
-See [datasets/README.md](datasets/README.md) for how raw/imputed data is tracked and restored, and [trustworthy/README.md](trustworthy/README.md) / [fcm_v2/README.md](fcm_v2/README.md) for the observed-only validation workflow.
-
-## Domain context
-
-- **Monitoring network:** 7 sensor nodes/platforms across North and South Bay, plus buoys, recording at 5-minute resolution (temperature, salinity, dissolved oxygen, turbidity, conductivity, pressure/depth).
-- **Historical data:** bi-monthly grab samples (2021–2024) with nutrient measurements (NO₂+NO₃, DIN, Chl-a, Secchi depth) used for the nutrient FCM.
-- **Forcing data:** daily rainfall and air temperature, tidal water-level records.
-- **Documented events:** fish/seagrass die-off (September 2021), seagrass die-off (October 2022) — used as case studies in `dieoff_analysis.py` and `canal_stress_map*.py`.
-- **Canal/outfall stress:** Miami River and Biscayne Canal inlets are tracked as potential nutrient/freshwater stress sources.
-
-## Caveats
-
-- Imputed data (`imputed_output/`) is never used as a training target in the observed-only validation pipeline (`trustworthy/`, `fcm_v2/`) to avoid leakage.
-- FCM-learned edge weights represent learned statistical associations, not verified causal mechanisms; hindcast R² is inflated in-sample and FCM forecasts can lose to simple persistence baselines on held-out data — see [FCM/presentation_rundown.md](FCM/presentation_rundown.md).
